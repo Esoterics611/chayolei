@@ -12,6 +12,7 @@
 | 2026-11-25 | **One sign-in, by email only**, for readers and members: Firebase email link, which confirms the address; no password, no wallet to join. The platform stays crypto-only in TMIM; a member links a wallet later, when they come to hold TMIM. A wallet kept for members until they ask for it is set aside for now. Wallet sign-in stays for the team app. | `MAAYAN.md` §2 |
 | 2026-11-25 | **Wellsprings:** each discourse a place where its readers ask and the teacher answers; a member's first question waits for the teacher. | `MAAYAN.md` |
 | 2026-11-25 | **Live first on the free plan:** until a partner adds billing, the wellsprings run with no server (Firebase Spark: Hosting, Auth, Firestore; the browser writes under `firestore.rules`); the server version, answer emails included, is kept ready for then. | `MAAYAN.md` §6a, §6b |
+| 2026-11-30 | **The booklet's readers meet with no sign-in:** the QR opens an open group on the Sefer Forge site (one tap to check in, an open discussion, the teacher's posts marked), under an anonymous Firebase identity; the email sign-in stays for the wellsprings, out of the reader's first path. | `MAAYAN.md` §9 |
 
 ## Open
 

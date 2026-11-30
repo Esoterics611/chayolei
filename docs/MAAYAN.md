@@ -95,3 +95,26 @@ A walk through the wellspring as a student arriving from the booklet found what 
 | A discourse's own editorial team for the ladder's "contributor" step | The ladder task; the demo shows a sample team |
 | Terms in answers linked to the glossary (מילון) | The glossary published on the site |
 | A dedication, once taken, shown on its wellspring | The store's `dedicated:` entries read by the app (each wellspring already links to its part of the store, `dedicate` in wellsprings.json; the store is on the Sefer Forge site, since Chayolei takes no money) |
+
+## 9. The open groups: no sign-in (owner, 2026-11-30)
+
+The booklet's QR (`esoterics611.github.io/padah`, fixed) no longer leads here: it opens a **readers' group** on the
+Sefer Forge site itself (sefer-forge `site/padah/index.html`, design in sefer-forge `docs/onboarding.md`). One tap
+("✋ אני כאן") and a reader is in; a name and a place are optional; one open discussion with replies; the teacher's
+posts marked. No email, no Google, no profile: the owner found sign-in "asking too much". What brings readers back
+rests on research (sefer-forge `docs/onboarding.md` §6): the teacher's answer is the first thing a returning reader
+sees, answers come at a fixed weekly time, a one-tap "גם אני תהיתי" for readers who will not write, and a hidden
+post shows its author the teacher's one-line reason (`hideReason`), which the author alone reads.
+
+It uses this project's Firestore, under a quiet **anonymous** Firebase identity per browser (never shown), so that a
+reader can delete their own posts and the rules can pace them:
+
+| Collection | Holds | Rules |
+|---|---|---|
+| `groups/{groupId}/posts/{postId}` | `kind` (`here` \| `msg`), `uid`, `name`, `place`, `text`, `parentId`, `teacher`, `hidden`, `at` | anyone reads what is not hidden; one check-in per identity (`here_<uid>`); messages up to 1000 characters, replies one level deep; the author deletes; the teacher (`maayanMembers/{uid}.teacher`) marks their posts and hides anyone's |
+| `groups/{groupId}/pace/{uid}` | `last` | written with each message, in the same batch; one message per 15 seconds |
+| `groups/{groupId}/also/{postId}_{uid}` | `post`, `uid`, `at` | one per reader per post, written with the post's `also` counter going up by one: "גם אני תהיתי" on a reader's question, "תודה" on the teacher's words; never on one's own post |
+
+Rules in `firestore.rules`, tests in `src/lib/server/groups-rules.test.ts`, the index `posts`: `hidden` ↑ `at` ↓.
+Needs **Authentication → Sign-in method → Anonymous** enabled in the console. The wellsprings above stay as they are,
+out of the reader's first path.
