@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it, expect } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, increment, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
 beforeAll(async () => {
@@ -99,6 +99,51 @@ describe('writing', () => {
   });
 });
 
+describe('reading one\'s own hidden posts', () => {
+  it('the author reads their hidden post and its reason; others do not', async () => {
+    await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), `${G}/posts/mine`), { ...post('a'), hidden: true, hideReason: 'נא לשאול על המאמר', at: new Date() }));
+    await assertSucceeds(getDocs(query(collection(anon('a'), `${G}/posts`), where('uid', '==', 'a'), where('hidden', '==', true))));
+    await assertFails(getDocs(query(collection(anon('b'), `${G}/posts`), where('uid', '==', 'a'), where('hidden', '==', true))));
+  });
+});
+
+const also = (db: ReturnType<typeof anon>, uid: string, postId: string, by = 1) => {
+  const b = writeBatch(db);
+  b.set(doc(db, `${G}/also/${postId}_${uid}`), { post: postId, uid, at: serverTimestamp() });
+  b.update(doc(db, `${G}/posts/${postId}`), { also: increment(by) });
+  return b.commit();
+};
+
+describe('"גם אני תהיתי" and "תודה"', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async c => {
+      const db = c.firestore();
+      await setDoc(doc(db, `${G}/posts/q`), { ...post('x'), at: new Date() });
+      await setDoc(doc(db, `${G}/posts/reply`), { ...post('y', { parentId: 'q' }), at: new Date() });
+      await setDoc(doc(db, `${G}/posts/answer`), { ...post('teacher', { parentId: 'q', teacher: true }), at: new Date() });
+    });
+  });
+  it('a reader adds one to another\'s question, once', async () => {
+    await assertSucceeds(also(anon('a'), 'a', 'q'));
+    await assertFails(also(anon('a'), 'a', 'q'));
+    await assertSucceeds(also(anon('b'), 'b', 'q'));
+  });
+  it('one "תודה" on the teacher\'s answer', async () => {
+    await assertSucceeds(also(anon('a'), 'a', 'answer'));
+  });
+  it('not on one\'s own post, a reader\'s reply, a hidden post; not by two; not without the marker', async () => {
+    await assertFails(also(anon('x'), 'x', 'q'));
+    await assertFails(also(anon('a'), 'a', 'reply'));
+    await assertFails(also(anon('a'), 'a', 'hid'));
+    await assertFails(also(anon('a'), 'a', 'q', 2));
+    await assertFails(updateDoc(doc(anon('a'), `${G}/posts/q`), { also: increment(1) }));
+    await assertFails(setDoc(doc(anon('a'), `${G}/also/q_a`), { post: 'q', uid: 'a', at: serverTimestamp() }));
+  });
+  it('not by someone with no identity', async () => {
+    await assertFails(updateDoc(doc(env.unauthenticatedContext().firestore(), `${G}/posts/q`), { also: increment(1) }));
+  });
+});
+
 describe('deleting and hiding', () => {
   it('the author deletes their own, no one else', async () => {
     await assertSucceeds(send(anon('a'), 'a', {}, 'm'));
@@ -112,6 +157,8 @@ describe('deleting and hiding', () => {
     await assertFails(updateDoc(doc(t, `${G}/posts/shown`), { hidden: true, text: 'x' }));
     await assertSucceeds(updateDoc(doc(t, `${G}/posts/shown`), { hidden: true }));
     await assertSucceeds(updateDoc(doc(t, `${G}/posts/hid`), { hidden: false }));
+    await assertSucceeds(updateDoc(doc(t, `${G}/posts/shown`), { hidden: true, hideReason: 'נא לשאול על המאמר' }));
+    await assertFails(updateDoc(doc(t, `${G}/posts/shown`), { hideReason: 'א'.repeat(201) }));
   });
   it('a message cannot be edited by its author', async () => {
     await assertSucceeds(send(anon('a'), 'a', {}, 'm'));

@@ -170,11 +170,15 @@ service cloud.firestore {
     // Anonymous sign-in enabled in the Firebase console, and the index
     // groups/*/posts: hidden ASC, at DESC (firestore.indexes.json).
     //
-    // Anyone reads what is not hidden. A browser writes under its own quiet
+    // Anyone reads what is not hidden; an author also reads their own hidden
+    // posts, with the teacher's reason. A browser writes under its own quiet
     // anonymous identity (no sign-in screen): one check-in each (here_<uid>),
     // messages paced one per 15 seconds, sizes held; the author deletes their
     // own; the teacher (a maayanMembers profile with teacher: true) marks their
-    // posts and hides anyone's.
+    // posts and hides anyone's, with a one-line reason. Any reader adds one
+    // "גם אני תהיתי" to another's question, or one "תודה" to the teacher's
+    // words: the counter `also` goes up by one, with a marker in `also/`
+    // (<postId>_<uid>) written in the same batch, so no one counts twice.
     function groupPost(d) {
       return d.keys().hasOnly(['kind', 'uid', 'name', 'place', 'text', 'parentId', 'teacher', 'hidden', 'at'])
         && d.keys().hasAll(['kind', 'uid', 'name', 'place', 'text', 'parentId', 'teacher', 'hidden', 'at'])
@@ -195,13 +199,17 @@ service cloud.firestore {
       return getAfter(p).data.last == request.time
         && (!exists(p) || request.time > get(p).data.last + duration.value(15, 's'));
     }
+    function groupAlsoPath(groupId, postId) {
+      return /databases/$(database)/documents/groups/$(groupId)/also/$(postId + '_' + request.auth.uid);
+    }
     function groupParentOk(groupId, parentId) {
       let p = get(/databases/$(database)/documents/groups/$(groupId)/posts/$(parentId)).data;
       return p.kind == 'msg' && p.parentId == null && p.hidden == false;
     }
 
     match /groups/{groupId}/posts/{postId} {
-      allow read: if resource.data.hidden == false || isMaayanTeacher();
+      allow read: if resource.data.hidden == false
+        || (isAuthenticated() && resource.data.uid == request.auth.uid) || isMaayanTeacher();
       allow create: if isAuthenticated() && groupPost(request.resource.data)
         && request.resource.data.hidden == false
         && ((groupCheckIn(request.resource.data) && postId == 'here_' + request.auth.uid)
@@ -210,14 +218,34 @@ service cloud.firestore {
               && (request.resource.data.parentId == null
                   || (request.resource.data.parentId is string && groupParentOk(groupId, request.resource.data.parentId)))));
       // Checking in again (today's visit, a new name): its owner, still a
-      // check-in, never un-hiding itself. Hiding: the teacher, that field only.
+      // check-in, never un-hiding itself. Hiding: the teacher, with a reason.
+      // "גם אני תהיתי" / "תודה": anyone but the author, once, by one.
       allow update: if isAuthenticated() && (
           (resource.data.uid == request.auth.uid && groupCheckIn(resource.data)
             && groupPost(request.resource.data) && groupCheckIn(request.resource.data)
             && request.resource.data.hidden == resource.data.hidden)
-        || (isMaayanTeacher() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden'])
-            && request.resource.data.hidden is bool));
+        || (isMaayanTeacher() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden', 'hideReason'])
+            && request.resource.data.hidden is bool
+            && request.resource.data.get('hideReason', '') is string
+            && request.resource.data.get('hideReason', '').size() <= 200)
+        || (resource.data.kind == 'msg' && resource.data.hidden == false
+            && resource.data.uid != request.auth.uid
+            && (resource.data.teacher == true || resource.data.parentId == null)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['also'])
+            && request.resource.data.also == resource.data.get('also', 0) + 1
+            && !exists(groupAlsoPath(groupId, postId)) && existsAfter(groupAlsoPath(groupId, postId))));
       allow delete: if isAuthenticated() && (resource.data.uid == request.auth.uid || isMaayanTeacher());
+    }
+    match /groups/{groupId}/also/{markId} {
+      allow read: if false;
+      allow create: if isAuthenticated()
+        && request.resource.data.keys().hasOnly(['post', 'uid', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.post is string
+        && markId == request.resource.data.post + '_' + request.auth.uid
+        && getAfter(/databases/$(database)/documents/groups/$(groupId)/posts/$(request.resource.data.post)).data.get('also', 0)
+          == get(/databases/$(database)/documents/groups/$(groupId)/posts/$(request.resource.data.post)).data.get('also', 0) + 1;
     }
     match /groups/{groupId}/pace/{uid} {
       allow read: if false;
